@@ -6142,10 +6142,22 @@ print(g.is_sparse, (g.values() != 0).sum() if g.is_sparse else (g != 0).sum(), <
             '<div class="acct-field"><label for="acEmail">Email</label>' +
             '<input id="acEmail" type="email" autocomplete="email"></div>' +
             '<div class="acct-field"><label for="acPass">Password</label>' +
-            '<input id="acPass" type="password" autocomplete="new-password"></div>' +
+            '<input id="acPass" type="password" autocomplete="new-password" aria-describedby="passHint"></div>' +
+            '<p class="acct-hint" id="passHint" aria-live="polite"></p>' +
             '<div class="acct-actions"><button class="acct-btn wide" id="acUp">Create account</button></div>' +
-            '<p class="acct-hint">At least 8 characters with upper case, lower case, a number and a symbol. ' +
-            "We email a 6-digit code to confirm the address.</p>" + noteHtml();
+            '<p class="acct-hint">We email a 6-digit code to confirm the address.</p>' + noteHtml();
+        }
+
+        function validateSignupPassword(input) {
+          var pass = input.value, missing = [];
+          if (pass.length < 8) missing.push("at least 8 characters");
+          if (!/[A-Z]/.test(pass)) missing.push("an uppercase letter");
+          if (!/[a-z]/.test(pass)) missing.push("a lowercase letter");
+          if (!/[0-9]/.test(pass)) missing.push("a number");
+          if (!/[^A-Za-z0-9\s]/.test(pass)) missing.push("a special character (such as !)");
+          $("#passHint").textContent = missing.length ? (pass ? "Still needed: " : "Required: ") + missing.join(", ") + "." : "Password requirements met.";
+          input.setAttribute("aria-invalid", missing.length ? "true" : "false");
+          return !missing.length;
         }
 
         var listeners = [];
@@ -6195,11 +6207,15 @@ print(g.is_sparse, (g.values() != 0).sum() if g.is_sparse else (g != 0).sum(), <
             var e2 = $("#acEmail"), p = $("#acPass");
             doSignIn(e2 ? e2.value.trim() : "", p ? p.value : "");
           });
-          var up = $("#acUp");
-          if (up) up.addEventListener("click", function () {
-            var n = $("#acName"), e2 = $("#acEmail"), p = $("#acPass");
-            doSignUp(n ? n.value.trim() : "", e2 ? e2.value.trim() : "", p ? p.value : "");
-          });
+          var up = $("#acUp"), password = $("#acPass");
+          if (up) {
+            validateSignupPassword(password);
+            password.addEventListener("input", function () { validateSignupPassword(password); });
+            up.addEventListener("click", function () {
+              if (!validateSignupPassword(password)) { password.focus(); return; }
+              doSignUp($("#acName").value.trim(), $("#acEmail").value.trim(), password.value);
+            });
+          }
           var fg = $("#acForgot");
           if (fg) fg.addEventListener("click", function () {
             var e2 = $("#acEmail"); openReset(e2 ? e2.value.trim() : "");
@@ -6225,7 +6241,11 @@ print(g.is_sparse, (g.values() != 0).sum() if g.is_sparse else (g != 0).sum(), <
           if (e && e.status === 429) return "Too many attempts just now — please wait a few minutes and try again.";
           if (e && e.status === 401) return "That email and password do not match an account.";
           if (e && e.status === 403) return "That action is not allowed for this account.";
-          if (e && e.status === 400) return (e.body && e.body.error && e.body.error.message) || "Please check the details and try again.";
+          if (e && e.status === 400) {
+            var body = e.body || {}, detail = Array.isArray(body.details) && body.details[0];
+            return (detail && detail.message) || (body.error && body.error.message) || body.message ||
+              (typeof body.error === "string" && body.error) || "Please check the details and try again.";
+          }
           if (e && e.status >= 500) return "The account service is having trouble. Your progress is safe in this browser.";
           return "Could not reach the account service. Your progress is safe in this browser.";
         }
@@ -6247,7 +6267,6 @@ print(g.is_sparse, (g.values() != 0).sum() if g.is_sparse else (g != 0).sum(), <
         function doSignUp(name, email, pass) {
           if (busy) return;
           if (!email || !pass) { setNote("Enter an email and a password.", "err"); return; }
-          if (pass.length < 8) { setNote("Use at least 8 characters, with upper case, lower case, a number and a symbol.", "err"); return; }
           busy = true; setNote("Creating your account…", "");
           var body = pairs([[F_EMAIL, email], [F_PASS, pass], ["display_name", name || null]]);
           authRoute("signup", body).then(function () {
